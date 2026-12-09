@@ -225,3 +225,13 @@ Commands: `taskset -c 20 python scripts/table.py --time` (5 interleaved reps of 
 34. **Kept the stopped run's M5/headline/table outputs** instead of re-running: scripts and results were complete and consistent with their logs, and the deterministic results do not depend on the host.
 35. **ES-MCCFR cross-check uses 5 seeds per side at 3 horizons** and reports the ratio of medians exactly as SPEC M5; the Kuhn 1e4 ratio 0.703 is kept as measured.
 36. **The results table puts Kuhn at 1e5 and Leduc at 1e4 iterations for full-tree rows** (SPEC 7) and shows the OpenSpiel value from `crosscheck.csv` (`--long` rows), so the "same iterations" column is a live comparison, not a copied number.
+
+### Timing rerun and README (M7)
+- The first run of `table.py --time` ran at load average 39-55 and gave Leduc CFR 1.42 s / CFR+ 1.85 s for 10,000 iterations, while `speed.csv` implies ~1.04 s and `headline.json` measured 1.08 s for the same code. Because the host was quieter at the end of this step (load 11-13), I re-ran `taskset -c 20 python scripts/table.py --time` (64 s wall, peak RSS 204 MB): Leduc 10,000 iterations now 1.02 s for every full-tree variant, cpu seconds equal to wall seconds, spread under 1%. The first run is kept as `results/table_timing_first_run_busy_host.csv`; the table uses the rerun. Same code both times, so the difference is host contention (another job's process was on core 20 at times).
+- `README.md` written: results table first (copied from `results/results_table.md`, checked line by line against it), checks table, headline numbers, key plot, wall-clock and speed tables, game rules, CFR tutorial with the regret-matching maths and the Kuhn strategy table, "What didn't work" (7 items with numbers), reproduce commands, data notes and limits, references. Numbers in the README that are not in a `results/` file: the first-version CFR+ 0.2450 / DCFR 7.7542 mismatch (from the step 2 notes above, said so in the README) and nothing else.
+- `LICENSE` (MIT) added.
+
+### Decisions (step 4, continued)
+37. **README resume line uses X = 1 mbb/hand and N = 494** (Leduc CFR+, exact), plus the Kuhn -1/18 error and the OpenSpiel agreement to 4e-13 up to 1000 iterations.
+38. **Table timings use the quiet-host rerun**, first run kept as evidence (see above).
+39. **PSRO's published Leduc NashConv for vanilla CFR is mentioned in the README without numbers**, because the numbers that showed the mismatch are not saved under `results/`.

@@ -184,3 +184,44 @@ Peak RSS of the largest jobs (`/usr/bin/time -v`): wallclock 183 MB, speed 201 M
 - Core 20 is not exclusive: another team's backtest was on it for the first ~2 reps of `speed.csv` (all engines halved together). Kept and explained, medians used. Nothing blocked.
 - First numba ES attempt segfaulted with `cache=True` (decision 27).
 - Reference-engine Leduc curves still stop at 1e3 (CFR+ 3e3) by design; fast curves cover 1e4. Not run: M5 cross-check, headline numbers, README (step 4).
+
+## Step 4: cross-check, headline numbers, results table, README (M5, M7, then M6), 2026-12-10
+
+Run state at start: step 3 committed (fde9b23). An earlier run of step 4 had been stopped after it had written `scripts/crosscheck.py`, `scripts/headline.py`, `scripts/table.py` and all their results files, but before committing or logging them. No background jobs of this repo were running (checked with `ps`). I read the scripts, checked the result files against their logs, re-ran the full test suite, and kept the work (nothing was re-run; every number below is in the committed files). Host load average 10-46 during the original runs.
+
+### M5: cross-check against OpenSpiel 2.0.2 (`scripts/crosscheck.py`)
+Commands (fast engine = "ours"; the fast engine equals the reference engine bit for bit, step 3):
+```
+python scripts/crosscheck.py det --game {kuhn,leduc} --variant {cfr,cfr_linavg,cfr_plus,lcfr,dcfr} --long   # 10 jobs
+python scripts/crosscheck.py br
+python scripts/crosscheck.py es
+python scripts/crosscheck.py summary
+```
+The Leduc jobs for the Python OpenSpiel solvers (linavg, LCFR, DCFR) took about 29-31 min each in the background; CFR 2 min, CFR+ 2.5 min (all `--long`, to T = 1e4).
+- **Deterministic solvers** (exploitability of the average policy, ours vs OpenSpiel, checkpoints 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000): max relative difference over all 100 required checkpoints is 3.8e-13 (SPEC asks 1e-6). Kuhn: exactly 0.0 for every variant, to T = 1e5. Leduc beyond 1000: still at most 8.6e-12 (CFR+) at T = 1e4. This is the payoff of the floating-point order found in step 2. File: `results/crosscheck.csv`, summary `results/crosscheck_summary.json`.
+- **Best response**: OpenSpiel's `exploitability()` run on OUR policies, after converting them to its `TabularPolicy` through a lockstep walk of both trees (asserts player, legal actions and chance outcomes agree at every node, and that no OpenSpiel infoset maps to two of ours). 16 (game, policy) pairs: Kuhn and Leduc (936 infosets) and Leduc with merged suits (288 of ours, each used by 2-4 of OpenSpiel's 936), each with uniform, random (seed 0), CFR@100, CFR+@1000, ES-MCCFR@1e5, and for Kuhn the analytic alpha = 0.2 equilibrium. Max abs difference 2.8e-17 (SPEC asks 1e-9). The merged-suits case is the check that the 288-infoset claim of SPEC 3.2 is the same game. File: `results/crosscheck_br.csv`.
+- **ES-MCCFR**, ours (fast) vs OpenSpiel C++, seeds 0-4 each, ratio of the 5-seed medians (SPEC asks [0.67, 1.5]):
+| game | 1e4 | 1e5 | 1e6 |
+|---|---|---|---|
+| Kuhn | 0.703 | 1.034 | 0.904 |
+| Leduc | 1.056 | 1.032 | 1.124 |
+Kuhn at 1e4 (0.703) is close to the lower edge: Kuhn ES at 1e4 iterations is very noisy (OpenSpiel's own five seeds range 7.5 to 17.3 mbb, ours 5.3 to 11.4), so with 5 seeds the median ratio moves by tens of percent. It passes; the README says so. File: `results/crosscheck_es.csv`.
+
+### Headline numbers (`scripts/headline.py`, Leduc, CFR+, fast engine, exploitability at every iteration 1..10000)
+Command: `taskset -c 20 python scripts/headline.py` (36 s wall, peak RSS 201 MB; timing reps at load1 45.6-46.5).
+- X = 1 mbb/hand: **N = 494** (e(493) = 1.0067, e(494) = 0.9995 mbb; the curve stays below 1 mbb for every t from 494 to 10000). X = 0.1: N = 1946.
+- e(1000) = 0.257152 mbb (OpenSpiel table 0.257152), e(10000) = 0.00645648 mbb; minimum 0.00587 mbb at t = 9936 (the curve is not monotone, which is why N is defined as the last crossing).
+- Player-0 value at 10000 = -0.0856063, |value + 0.085606424078| = 8.2e-8.
+- Seconds to N = 494: median wall 0.0558 s (0.0514-0.0665), median CPU 0.0508 s; to 1946: 0.211 s; to 10000: 1.08 s. OpenSpiel's C++ CFR+ at t = 493 and 494 equals ours to 2.8e-14 relative.
+- Files: `results/headline.json`, `results/headline_every_iteration.csv`.
+
+### Results table (`scripts/table.py`)
+Commands: `taskset -c 20 python scripts/table.py --time` (5 interleaved reps of all 12 rows, 79 s wall, RSS 205 MB, `results/table_timing.csv` with load1 per run), then `python scripts/table.py` -> `results/results_table.csv` and `.md`. Every column comes from committed files (convergence_*.csv, crosscheck*.csv, table_timing.csv). Full-tree rows equal OpenSpiel to 2.4e-12 or better; the ES-MCCFR rows differ 9.6% (Kuhn) and 12% (Leduc) because they are medians of 5 different random seeds each.
+
+### Tests
+`python -m pytest -q`: 116 pass (core 21). Five new tests in `tests/test_results.py` guard the committed M5 / headline / table files (not just their existence): `rel_diff < 1e-9` at every required checkpoint, OpenSpiel BR on our policies < 1e-9 with the 936-to-288 mapping, ES ratio in [0.67, 1.5] for both games and three horizons, N recomputed from the every-iteration CSV, table rows.
+
+### Decisions (step 4)
+34. **Kept the stopped run's M5/headline/table outputs** instead of re-running: scripts and results were complete and consistent with their logs, and the deterministic results do not depend on the host.
+35. **ES-MCCFR cross-check uses 5 seeds per side at 3 horizons** and reports the ratio of medians exactly as SPEC M5; the Kuhn 1e4 ratio 0.703 is kept as measured.
+36. **The results table puts Kuhn at 1e5 and Leduc at 1e4 iterations for full-tree rows** (SPEC 7) and shows the OpenSpiel value from `crosscheck.csv` (`--long` rows), so the "same iterations" column is a live comparison, not a copied number.

@@ -162,3 +162,65 @@ def test_wallclock_csv_five_reps_deterministic_cfr_and_cfr_plus_reaches_1_mbb():
             at.setdefault(int(r["iterations"]), set()).add(r["exploitability_mbb"])
     assert all(len(v) == 1 for v in at.values())
     assert min(float(r["exploitability_mbb"]) for r in rows if r["algorithm"] == "cfr_plus") < 1.0
+
+
+# ---- step 4: OpenSpiel cross-check, headline numbers, results table ---------------------------------------
+
+def test_crosscheck_deterministic_solvers_agree_with_openspiel_at_every_required_checkpoint():
+    rows = read_csv("crosscheck.csv")
+    for game in ("kuhn", "leduc"):
+        for variant in ("cfr", "cfr_linavg", "cfr_plus", "lcfr", "dcfr"):
+            mine = [r for r in rows if r["game"] == game and r["variant"] == variant]
+            assert {int(r["iteration"]) for r in mine} >= {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000}, (game, variant)
+            # the SPEC asks for 1e-6; the real agreement is 1e-12 or better, so use that as the guard
+            assert max(float(r["rel_diff"]) for r in mine if int(r["iteration"]) <= 1000) < 1e-9, (game, variant)
+    # and the two sides are not trivially equal because both are zero: exploitability falls from uniform play
+    cfr = [r for r in rows if r["game"] == "leduc" and r["variant"] == "cfr"]
+    assert float(cfr[0]["openspiel_chips"]) > 100 * float(cfr[-1]["openspiel_chips"])
+
+
+def test_openspiel_exploitability_of_our_policies_equals_ours():
+    rows = read_csv("crosscheck_br.csv")
+    assert {r["game"] for r in rows} == {"kuhn", "leduc", "leduc_merged"}
+    assert {r["policy"] for r in rows} >= {"uniform", "cfr@100", "cfr_plus@1000", "es_mccfr@1e5_seed0", "analytic_alpha0.2"}
+    assert max(float(r["abs_diff"]) for r in rows) < 1e-9
+    # 936 OpenSpiel infosets map onto our 288 when suits are merged
+    assert {(r["our_infosets"], r["openspiel_infosets"]) for r in rows if r["game"] == "leduc_merged"} == {("288", "936")}
+
+
+def test_es_mccfr_median_ratio_to_openspiel_is_in_0_67_to_1_5_for_five_seeds():
+    import statistics
+    rows = read_csv("crosscheck_es.csv")
+    for game in ("kuhn", "leduc"):
+        for t in (10_000, 100_000, 1_000_000):
+            med = {}
+            for engine in ("ours_fast", "openspiel_cpp"):
+                v = [float(r["exploitability_mbb"]) for r in rows
+                     if r["game"] == game and r["engine"] == engine and int(r["iteration"]) == t]
+                assert len(v) == 5, (game, engine, t)
+                med[engine] = statistics.median(v)
+            assert 0.67 <= med["ours_fast"] / med["openspiel_cpp"] <= 1.5, (game, t)
+
+
+def test_headline_n_is_the_last_crossing_of_the_threshold_in_the_every_iteration_curve():
+    head = json.loads((RESULTS / "headline.json").read_text())
+    e = {int(r["iteration"]): float(r["exploitability_mbb"]) for r in read_csv("headline_every_iteration.csv")}
+    assert sorted(e) == list(range(1, 10_001))  # every iteration, no grid
+    for x, key in ((1.0, "N_below_1.0_mbb"), (0.1, "N_below_0.1_mbb")):
+        n = head[key]
+        assert all(e[t] < x for t in range(n, 10_001))  # stays below from N on
+        assert e[n - 1] >= x  # and N - 1 is not below
+    assert head["e_at_1000_mbb"] == pytest.approx(0.257152, rel=1e-5)  # OpenSpiel CFR+ t = 1000 (SPEC 5.0)
+    assert head["value_error_vs_published"] < 1e-3
+    for t in head["openspiel_cfr_plus_at_N_1mbb"].values():
+        assert t["rel_diff"] < 1e-9
+
+
+def test_results_table_has_twelve_rows_and_matches_openspiel_for_full_tree_variants():
+    rows = read_csv("results_table.csv")
+    assert len(rows) == 12
+    for r in rows:
+        if r["algorithm"] != "es_mccfr":
+            assert float(r["rel_diff"]) < 1e-9, r
+        else:
+            assert float(r["rel_diff"]) < 0.5, r  # Monte Carlo: different RNG streams, only the same ballpark

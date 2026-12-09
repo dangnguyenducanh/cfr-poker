@@ -1,0 +1,12 @@
+{
+  "iterations": 100000,
+  "engine": "reference",
+  "variant": "cfr",
+  "value_p0": -0.05555635789968949,
+  "value_error_vs_minus_1_18": 8.023441339377602e-07,
+  "exploitability_chips": 1.7310539837778194e-05,
+  "exploitability_mbb": 0.017310539837778194,
+  "alpha_hat": 0.20278965467455254,
+  "family_max_deviation": 9.410955240463093e-05,
+  "train_seconds": 20.981499433517456
+}

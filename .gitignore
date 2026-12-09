@@ -1,0 +1,16 @@
+# TEAM_RULES: never commit data, logs, builds, checkouts, big binaries or secrets
+data/
+logs/
+build/
+third_party/
+*.parquet
+*.zip
+*.gz
+*.hdf5
+*.npy
+*.npz
+.env
+__pycache__/
+.ipynb_checkpoints/
+.pytest_cache/
+*.prof

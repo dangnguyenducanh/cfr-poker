@@ -173,3 +173,10 @@ def test_fast_es_mccfr_approaches_kuhn_equilibrium():
     solver = fast.FastES(tree, seed=0)
     solver.run(300_000)
     assert mbb("kuhn", solver.average_sigma()) < 5
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_vectorised_schedule_equals_scalar_schedule(variant):
+    got = fast.schedules(variant, 7, 50)
+    want = np.array([fast.schedule(variant, t) for t in range(7, 57)])
+    np.testing.assert_array_equal(got, want)  # exactly equal, not just close: chaos amplifies a last-bit gap

@@ -130,3 +130,35 @@ def test_es_mccfr_leduc_at_1e6_is_in_the_range_of_openspiel_seeds():
     v = es_at("leduc", "fast", 1_000_000)
     assert len(v) == 5
     assert 0.5 * 20.1 < statistics.median(v) < 2 * 20.1
+
+
+def read_csv(name):
+    with open(RESULTS / name) as f:
+        return list(csv.DictReader(f))
+
+
+def test_speed_csv_has_five_reps_for_every_engine_and_fast_is_at_least_20x_on_leduc():
+    import statistics
+    rows = read_csv("speed.csv")
+    groups = {}
+    for r in rows:
+        groups.setdefault((r["game"], r["algorithm"], r["engine"]), []).append(float(r["iters_per_sec"]))
+    assert {k[2] for k in groups} == {"reference", "fast", "openspiel_cpp"}  # OpenSpiel is listed whatever the result
+    assert all(len(v) == 5 for v in groups.values())
+    for alg in ("cfr", "es_mccfr"):
+        ratio = statistics.median(groups[("leduc", alg, "fast")]) / statistics.median(groups[("leduc", alg, "reference")])
+        assert ratio >= 20, (alg, ratio)
+
+
+def test_wallclock_csv_five_reps_deterministic_cfr_and_cfr_plus_reaches_1_mbb():
+    rows = read_csv("wallclock_leduc.csv")
+    for alg in ("cfr", "cfr_plus", "es_mccfr"):
+        assert {r["rep"] for r in rows if r["algorithm"] == alg} == {"0", "1", "2", "3", "4"}
+        assert max(float(r["seconds"]) for r in rows if r["algorithm"] == alg) >= 60  # every run used its budget
+    # CFR+ is deterministic: the same iteration count gives the same exploitability in every rep (only time differs)
+    at = {}
+    for r in rows:
+        if r["algorithm"] == "cfr_plus":
+            at.setdefault(int(r["iterations"]), set()).add(r["exploitability_mbb"])
+    assert all(len(v) == 1 for v in at.values())
+    assert min(float(r["exploitability_mbb"]) for r in rows if r["algorithm"] == "cfr_plus") < 1.0

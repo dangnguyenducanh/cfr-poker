@@ -45,6 +45,20 @@ def schedule(variant, t):
     return w, pos, neg
 
 
+def schedules(variant, first_t, n):
+    """schedule() for t = first_t .. first_t + n - 1 as an array [n, 3]. Only +, / and float() are vectorised
+    (IEEE operations, so identical to the scalar Python ones); DCFR's powers go through schedule() itself."""
+    if variant == "dcfr":
+        return np.array([schedule(variant, first_t + k) for k in range(n)]).reshape(n, 3)
+    t = np.arange(first_t, first_t + n, dtype=np.float64)
+    out = np.ones((n, 3))
+    if variant != "cfr":
+        out[:, 0] = t
+    if variant == "lcfr":
+        out[:, 1] = out[:, 2] = t / (t + 1.0)
+    return out
+
+
 # ----------------------------------------------------------------------------------------------------------
 # Full-tree CFR
 # ----------------------------------------------------------------------------------------------------------
@@ -147,7 +161,7 @@ class FastCFR:
 
     def run(self, n_iter):
         tr = self.tree
-        sched = np.array([schedule(self.variant, self.t + k + 1) for k in range(n_iter)]).reshape(n_iter, 3)
+        sched = schedules(self.variant, self.t + 1, n_iter)
         _run_cfr(n_iter, MODE[self.variant], tr.kind, tr.player, tr.infoset, tr.child_start,
                  tr.n_children, tr.child_prob, tr.utility, tr.level_start, tr.infoset_player,
                  tr.infoset_n_actions, self.sigma, self.regret, self.strategy_sum, self.after,

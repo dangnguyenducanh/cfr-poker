@@ -116,3 +116,71 @@ So the step-4 cross-check can demand 1e-9 agreement with OpenSpiel to t = 1000 o
 ### Problems
 - The first implementation failed the SPEC table at late checkpoints (roundoff, above); fixed by decisions 19-20. Nothing is blocked.
 - `tests/test_results.py` reads committed results, so it fails if the results files are deleted (intended).
+
+## Step 3: ES-MCCFR, profile, fast engine, speed, wall-clock (rest of M4), 2026-12-10
+
+Run state at start: step 2 committed (03d0f27), clean tree, no background jobs of this repo. Host load average 24-52 during this step. Other teams' jobs (a backtest on cores 20-23, pytest runs) share cores 20-21; see "Problems".
+
+### What was built
+- `cfr/mccfr.py`: `ESMCCFR`, readable external-sampling MCCFR (one traversal per player per iteration, chance sampled at every chance node, opponent action sampled, own actions enumerated, plain regret matching, "simple" averaging on opponent nodes = OpenSpiel's schedule, SPEC 3.6).
+- `cfr/fast.py` (numba, flat tree): `FastCFR` (5 variants, `run(n)`), `FastES` (recursive njit external sampling, scratch rows per depth), `exploitability` (numba best response). `average_sigma` normalises the strategy sums.
+- `scripts/convergence.py`: now takes `--engine reference|fast` and `--variants ... es_mccfr --seeds ...`; fast engine is scored with the fast best response. Slope keys for the fast engine are `fast/<variant>`.
+- `scripts/profile_speed.py` (`--profile`, `--speed`), `scripts/wallclock.py`, `scripts/plots.py` (key plot now from the fast rows, plus `wallclock_leduc.png`).
+- Tests: `tests/test_fast.py` (29 tests), more checks in `tests/test_results.py`. `python -m pytest -q`: 111 passed in 35 s (core 21, peak RSS 239 MB).
+
+### Fast engine = reference engine, bit for bit
+`FastCFR` copies the reference engine's floating-point order (step-2 roundoff finding): reach as three numbers, sums from the left, the regrets of one infoset added in node order. Inside a depth level the flat tree lists nodes in depth-first order, so a level-by-level backward pass adds in the same order as the recursion. DCFR's powers (`t ** 1.5`) are computed with Python floats, not inside numba (`schedule`, `schedules`).
+- Strategy sums and regrets after Kuhn T = 200 and Leduc T = 20, all 5 variants: max difference 0.0 (acceptance: relative 1e-10). Committed curves: `max |fast - reference| / reference = 0` on all 350 (Kuhn, to 1e4) and 259 (Leduc, to 1e3, CFR+ to 3e3) shared checkpoints (acceptance: relative 1e-8). So the fast engine also has the roundoff property that lets step 4 compare with OpenSpiel at 1e-6 up to t = 1000.
+- Fast best response vs reference best response: abs diff < 1e-12 on 5 random policies per game; uniform play gives NashConv 11/12 (Kuhn) and 4.747222222222222 (Leduc) to 1e-12.
+- Fast curves: Kuhn T = 1e5 and Leduc T = 1e4, 5 variants (`results/convergence_*.csv`, engine `fast`). Kuhn at 1e5 equals OpenSpiel's measured values: CFR 0.0173105 mbb and CFR+ 0.00214206 mbb (SPEC 5.0). Leduc CFR+ at 3000: 0.0370500 mbb, at 1e4: 0.00645648 mbb. Other 1e5 (Kuhn) / 1e4 (Leduc) values in mbb: Kuhn cfr_linavg 0.00523, lcfr 0.000836, dcfr 0.000705; Leduc cfr 2.04236, cfr_linavg 14.6491, lcfr 1.11217, dcfr 0.00570382. Runs: Kuhn 5 variants 1.2 s, Leduc 5 variants 6.5 s (core 21, RSS 165 MB).
+
+### ES-MCCFR (exploitability in mbb/hand, 5 seeds, `results/convergence_*.csv`)
+| game, engine | iterations | per seed 0..4 | median | OpenSpiel C++ seeds 0/1/2 (SPEC 5.0) |
+|---|---|---|---|---|
+| Kuhn, reference | 1e5 | 4.078, 1.986, 2.391, 3.375, 1.408 | 2.39 | 3.24/2.61/2.35 |
+| Kuhn, fast | 1e5 | (min 2.08, max 4.86) | 2.70 | |
+| Kuhn, fast | 1e6 | 0.429, 0.625, 1.110, 1.549, 0.454 | 0.625 | 0.869/0.531/0.691 |
+| Leduc, fast | 1e6 | 24.58, 25.03, 22.21, 23.22, 19.18 | 23.22 | 26.7/19.2/20.1 |
+Acceptance: reference Kuhn seed 0 at 1e5 = 4.078 mbb (< 15); fast/reference medians at 1e5 differ by a factor 1.13 (< 2). The step-4 cross-check (ratio of medians in [0.67, 1.5]) is not run yet: here 23.22 vs OpenSpiel's 20.1 is 1.15.
+ES unbiasedness tests (`test_fast.py`): starting from a fixed lopsided strategy (regret matching on a random table, some actions at probability 0), the mean sampled regret of 20,000 (Kuhn, both engines) or 200,000 (Leduc, fast) traversals per player equals the exact CFR regret of one pass within 7 standard errors (Lanctot 2009 Lemma 1). Hand mutations that make these tests fail: opponent actions sampled uniformly, node value as plain mean, chance outcomes not sampled. Mutations of the fast full-tree code that make the equality tests fail: dropping the chance reach from the regret weight, LCFR discount t/(t+2).
+
+### Profile (`results/profile_reference.txt`, Leduc CFR, 20 iterations after 1 warm-up, cProfile, core 21)
+3.63 s for 20 iterations under the profiler (180 ms each; 58 ms each without it). `_walk` is called 378,280 times; the game-state methods dominate: `next_state` 0.99 s cumulative, `is_terminal` 0.88 s, `is_chance` 0.82 s (each node asks for terminal and chance twice), `infoset_key` 0.29 s, `utility` 0.22 s; the actual arithmetic (`expected_value`) is 0.09 s. That is why flat arrays help: the fast engine never builds states or strings.
+
+### Speed (`results/speed.csv`, core 20, `taskset`, 5 interleaved reps of >= 5 s, warm-up excluded, iterations only, load1 22-41)
+Medians (min-max), iterations per second:
+| game | algorithm | reference | fast | OpenSpiel C++ | fast / reference |
+|---|---|---|---|---|---|
+| Leduc | CFR | 17.1 (8.6-17.4) | 9588 (4817-9648) | 176.8 (87.0-181.8) | 560x |
+| Leduc | ES-MCCFR | 4996 (2505-5254) | 202,040 (99,991-202,491) | 49,645 (25,107-52,519) | 40.4x |
+| Kuhn | CFR | 4822 | 981,091 | 59,928 | 203x |
+| Kuhn | ES-MCCFR | 28,615 | 612,796 | 413,653 | 21.4x |
+Acceptance (>= 20x on Leduc for CFR and ES-MCCFR): met, 560x and 40x. Fast CFR is ~54x faster than OpenSpiel's C++ `CFRSolver` per iteration on Leduc and fast ES-MCCFR ~4x faster than its C++ solver; I did not profile OpenSpiel, a likely reason is that it is a general framework (state objects, string infostate lookups) while ours is specialised flat arrays. Both reference ES-MCCFR and the fast one are plain regret-matching ES; the C++ yardstick is OpenSpiel's `ExternalSamplingMCCFRSolver`. Fast vs reference per-iteration cost: Leduc CFR 58 ms -> 0.104 ms; ES 200 us -> 4.9 us.
+Timing caveat: in reps 0 and 1 every engine ran at about half speed (the min values above), because another team's job ran on core 20 at the same time (`ps` showed `run_backtest.py` on cores 20-23, and the three engines slowed together); reps 2-4 are clean. The medians come from the clean reps; the ratios are stable across all reps because the engines are interleaved. Rows are kept as measured, not dropped.
+
+### Wall-clock, Leduc (`results/wallclock_leduc.csv`, `.png`, `wallclock_leduc_table.csv`; core 20, fast engine, 5 interleaved reps, 60 s budget, load1 32-51, evaluation time excluded)
+Runs ended at 60.0-67.1 s (checkpoints are ~12% apart; budget overshoot is recorded in the `seconds` column; `cpu_seconds` is 56-65 s, so little co-running this time). Final points: CFR 5.0e5-5.6e5 iterations, 0.156 / 0.121 mbb (deterministic); CFR+ 5.0e5-5.6e5 iterations, 0.000105 / 0.0000994 mbb; ES-MCCFR 1.1e7-1.26e7 iterations, 6.10-6.66 mbb.
+Seconds to the first checkpoint below the threshold (median over 5 reps, min-max):
+| algorithm | < 100 mbb | < 10 mbb | < 1 mbb |
+|---|---|---|---|
+| CFR | 0.0119 (0.0116-0.0145) | 0.163 (0.158-0.232) | 3.34 (3.18-4.72) |
+| CFR+ | 0.00379 (0.00366-0.00389) | 0.0170 (0.0164-0.0176) | 0.0519 (0.0512-0.0637) |
+| ES-MCCFR | 0.290 (0.262-0.383) | 24.5 (23.4-29.6) | not reached in 60 s (0/5) |
+Full-tree CFR+ beats ES-MCCFR by about 1400x in time to 10 mbb on Leduc; this is a small game where a full traversal costs 0.1 ms, so sampling saves nothing (it pays off when the tree is too large to traverse). Goes into the README as "what didn't work / limits".
+Peak RSS of the largest jobs (`/usr/bin/time -v`): wallclock 183 MB, speed 201 MB, pytest 239 MB (cap 3 GB).
+
+### Decisions (step 3)
+25. **Reference ES-MCCFR draws with its own 6-line `_sample`** (cumulative sum against `rng.random()`) instead of `rng.choice(p=...)`: as readable, and not slowed by `choice`'s probability checks, so the speed ratio is not inflated by a slow reference.
+26. **Fast CFR reproduces the reference operation order** (decision 20), so fast == reference exactly (difference 0.0), not just to 1e-10. The tolerance in tests stays at the SPEC's 1e-10 / 1e-8.
+27. **No `cache=True` on the recursive ES function and its caller.** numba's on-disk cache of a self-recursive function crashed with a segmentation fault when the function was also called from Python (found by the unbiasedness test). The non-recursive kernels are cached.
+28. **The numba best response lives in `fast.py`; the numpy one stays in `best_response.py`** as the independent reference (they are tested equal, decision 6).
+29. **ES unbiasedness is tested statistically from a lopsided strategy**, not from uniform play: from uniform play a wrong opponent sampling distribution would not show.
+30. **Fast engine uses the 936-infoset suited Leduc tree** (decision 19), so the step-4 lockstep map to OpenSpiel is one to one; SPEC 5.0's "936 map to 288" applies only to `merge_suits=True`.
+31. **Wall-clock rows also store `cpu_seconds`** (process CPU time) next to wall-clock `seconds`, because other teams' jobs share cores 20-23 and can slow a wall-clock measurement; the README should say which one a number is.
+32. **`speed.csv` and `wallclock_leduc.csv` keep every rep**, including the two slow reps of `speed.csv`; medians are reported.
+33. **Kuhn ES-MCCFR fast/reference speed ratio is only 21x** (Python overhead per iteration is small for a 58-node tree); the SPEC's 20x requirement is for Leduc (40x).
+
+### Problems
+- Core 20 is not exclusive: another team's backtest was on it for the first ~2 reps of `speed.csv` (all engines halved together). Kept and explained, medians used. Nothing blocked.
+- First numba ES attempt segfaulted with `cache=True` (decision 27).
+- Reference-engine Leduc curves still stop at 1e3 (CFR+ 3e3) by design; fast curves cover 1e4. Not run: M5 cross-check, headline numbers, README (step 4).

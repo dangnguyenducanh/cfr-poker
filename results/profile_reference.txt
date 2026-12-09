@@ -1,0 +1,28 @@
+cProfile of the reference engine: vanilla CFR on Leduc hold'em, 20 iterations after 1 warm-up.
+Command: python scripts/profile_speed.py --profile
+Top 15 by cumulative time (cProfile adds overhead to every function call, so the shares are
+indicative; tottime is the time inside the function itself, cumtime includes what it calls).
+
+         14724189 function calls (14272149 primitive calls) in 3.629 seconds
+
+   Ordered by: cumulative time
+   List reduced from 38 to 15 due to restriction <15>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       20    0.020    0.001    3.629    0.181 reference.py:85(iterate)
+378280/40    0.866    0.000    3.557    0.089 reference.py:100(_walk)
+75600/1800    0.143    0.000    3.516    0.002 reference.py:125(<listcomp>)
+   378240    0.305    0.000    0.985    0.000 games.py:146(next_state)
+   914000    0.430    0.000    0.884    0.000 games.py:118(is_terminal)
+   535720    0.214    0.000    0.819    0.000 games.py:122(is_chance)
+   798000    0.226    0.000    0.332    0.000 games.py:112(_round_over)
+   151200    0.140    0.000    0.293    0.000 games.py:172(infoset_key)
+  3683200    0.236    0.000    0.236    0.000 {method 'endswith' of 'str' objects}
+   220800    0.158    0.000    0.220    0.000 games.py:161(utility)
+   151200    0.117    0.000    0.190    0.000 games.py:138(legal_actions)
+  5075796    0.169    0.000    0.169    0.000 {built-in method builtins.len}
+   302400    0.086    0.000    0.149    0.000 games.py:135(player)
+   806400    0.123    0.000    0.145    0.000 games.py:132(_history)
+    75600    0.086    0.000    0.086    0.000 reference.py:24(expected_value)
+
+

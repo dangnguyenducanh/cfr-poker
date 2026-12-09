@@ -177,3 +177,98 @@ class Leduc:
         pub = name(cards[2]) if len(cards) == 3 else ""
         rounds = h1 if len(cards) < 3 else h1 + "/" + h2
         return f"{name(cards[self.player(s)])}|{pub}:{rounds}"
+
+
+class MarketGame:
+    """Hidden-card quote game (M6): a toy market maker facing informed and uninformed traders. Zero-sum.
+
+    Deck {1, 2, 3, 4, 5}. Chance deals the maker (player 0) card m and the taker (player 1) card k without
+    replacement. The settlement value is V = m + k. The maker sees only m and posts integer quotes
+    3 <= bid < ask <= 9 (21 quotes). Then chance picks the counterparty: with probability `lam` an informed taker
+    who sees k and the quote and chooses pass / buy at the ask / sell at the bid; otherwise a noise trader who
+    buys or sells with probability 1/2 each, with a reservation r uniform on {1, 2, 3}, and who buys only if
+    ask <= 6 + r and sells only if bid >= 6 - r (6 = mean of V before any card is seen).
+    Maker P&L: ask - V if the maker sold, V - bid if it bought, 0 otherwise. Player 0's utility is that P&L,
+    the taker's is its negative. (A noise trader's trade does not depend on the taker's strategy, so the
+    zero-sum game is strategically the same as an informed trader maximising its own profit.)
+
+    The noise trader is elastic (it stops trading when the quote is too wide) so that the maker cannot win just
+    by quoting as wide as possible. Units: 1 unit of V = 1 bb for the mbb numbers.
+    """
+
+    name = "market"
+    CARDS = (1, 2, 3, 4, 5)
+    LOW, HIGH = 3, 9
+    QUOTES = tuple((b, a) for b in range(3, 10) for a in range(b + 1, 10))  # LOW..HIGH, written out: class scope
+    PASS, BUY, SELL = 0, 1, 2  # informed taker actions (buy = lift the ask)
+    PRIOR_MEAN = 6
+
+    def __init__(self, lam=0.5, reservations=(1, 2, 3)):
+        # `reservations` = how far from the prior mean (6) a noise trader is still willing to trade; the
+        # spec game uses (1, 2, 3). Narrower sets make the noise trader more elastic (see scripts/market.py).
+        self.lam = lam
+        self.reservations = tuple(reservations)
+        # chance outcomes after the quote: 0 = informed, then (side, r) pairs for the noise trader
+        self.noise = [(side, r) for side in (self.BUY, self.SELL) for r in self.reservations]
+
+    # State = (cards dealt so far, quote index or None, counterparty outcome or None, informed action or None).
+    def initial_state(self):
+        return ((), None, None, None)
+
+    def is_chance(self, s):
+        cards, quote, who, _ = s
+        return len(cards) < 2 or (quote is not None and who is None)
+
+    def is_terminal(self, s):
+        cards, quote, who, act = s
+        return (who is not None and who != 0) or act is not None  # a noise trader ends the game at once
+
+    def chance_outcomes(self, s):
+        cards, quote, who, _ = s
+        if len(cards) < 2:  # deal without replacement
+            left = [c for c in self.CARDS if c not in cards]
+            return [(c, 1.0 / len(left)) for c in left]
+        out = [(0, self.lam)] + [(1 + k, (1.0 - self.lam) / len(self.noise)) for k in range(len(self.noise))]
+        return [(o, p) for o, p in out if p > 0]  # a zero-probability branch would only add dead nodes
+
+    def player(self, s):
+        return 0 if s[1] is None else 1
+
+    def legal_actions(self, s):
+        return list(range(len(self.QUOTES))) if s[1] is None else [self.PASS, self.BUY, self.SELL]
+
+    def next_state(self, s, a):
+        cards, quote, who, act = s
+        if len(cards) < 2:
+            return (cards + (a,), None, None, None)
+        if quote is None:
+            return (cards, a, None, None)
+        if who is None:
+            return (cards, quote, a, None)
+        return (cards, quote, who, a)
+
+    def utility(self, s):
+        """Maker's P&L."""
+        cards, quote, who, act = s
+        bid, ask = self.QUOTES[quote]
+        v = cards[0] + cards[1]
+        if who == 0:  # informed taker's action
+            side = act
+        else:  # noise trader: trades only if the quote is inside its reservation
+            side, r = self.noise[who - 1]
+            if side == self.BUY and ask > self.PRIOR_MEAN + r:
+                return 0.0
+            if side == self.SELL and bid < self.PRIOR_MEAN - r:
+                return 0.0
+        if side == self.BUY:  # taker buys at the ask, the maker sold
+            return float(ask - v)
+        if side == self.SELL:  # taker sells at the bid, the maker bought
+            return float(v - bid)
+        return 0.0
+
+    def infoset_key(self, s):
+        cards, quote, _, _ = s
+        if quote is None:
+            return f"m{cards[0]}"  # the maker knows only its own card
+        bid, ask = self.QUOTES[quote]
+        return f"k{cards[1]}:{bid}/{ask}"  # the informed taker knows its card and the quote

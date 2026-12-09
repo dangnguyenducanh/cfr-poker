@@ -233,6 +233,56 @@ The family column is the formula of the equilibrium family at alpha_hat = 0.2028
 | 1 | Q:b | 0.3334 | 1/3 |
 | 1 | K:b | 1.0000 | 1 |
 
+## Extension: a toy market-making game
+
+A two-player zero-sum game in the same code (`MarketGame` in `cfr/games.py`, solved by `python scripts/market.py`)
+to see the link between hidden information and a bid-ask spread. It is a toy; nothing in it is calibrated to a market.
+
+Rules. Deck {1, 2, 3, 4, 5}. The maker (player 0) gets card m, the taker (player 1) gets card k, no replacement. The
+settlement value is V = m + k, so E[V | m] = m + (15 - m)/4. The maker sees only m and posts integer quotes
+3 <= bid < ask <= 9 (21 quotes). Then chance picks the counterparty: with probability lambda an *informed* taker
+who sees k and the quote and may buy at the ask, sell at the bid, or pass; otherwise a *noise* trader who buys or
+sells with probability 1/2 each, with a reservation r drawn uniformly from a set, who buys only if ask <= 6 + r and
+sells only if bid >= 6 - r (6 = mean of V). Maker profit: ask - V if it sold, V - bid if it bought. The noise
+trader is "elastic": it walks away from wide quotes, so quoting as wide as possible does not win. 1 unit of V = 1 bb.
+The informed trader is a real player (CFR+ solves for both sides); the spec game uses r in {1, 2, 3}.
+
+Solved with CFR+ on the same fast engine for lambda in {0, 0.25, 0.5, 0.75} (and 1.0 as an extra), 900 to 4200
+iterations each, under a second per solve, to exploitability below 0.01 mbb (the bar was 0.1 mbb; all runs below it
+after 300 to 900 iterations). Files: `results/market.csv` (spec game, one row per lambda and maker card),
+`results/market_elastic.csv` (r in {1, 2}), `results/market_summary.csv` (all noise settings tried).
+
+**Spec game, r in {1, 2, 3}: the spread does not widen.** Mean spread (ask - bid) is 4.000, 4.000, 4.000, 4.001 for
+lambda = 0, 0.25, 0.5, 0.75. The maker plays one pure quote per card, (3, 7), (4, 8), (4, 8), (4, 8), (5, 9) for
+m = 1..5, at every lambda up to 0.75, and its value falls linearly, 1.400, 1.050, 0.700, 0.350, as the noise
+share 1 - lambda falls (value = 1.4 (1 - lambda), because the informed trader never makes money). Why: the informed
+trader knows k, and the maker's quote tells it m (each quote is used for fixed cards). It buys at the ask only if
+E[m | quote] + k exceeds the ask, and sells only if it is below the bid. These noise-optimal quotes sit exactly where
+the best informed trader's expected profit is 0 (for the quote (4, 8), used with m = 2, 3, 4: E[m] = 3, so k = 5
+gives 8 = ask and k = 1 gives 4 = bid), so an informed trader gains nothing and the noise-optimal quote is
+already safe. At lambda = 0 the maker's quote equals the brute-force best quote against noise (tested with exact
+fractions). At lambda = 1 there is no noise, the value is 0, and the equilibrium is not unique (the quotes are
+spread over many options), so the spread of 4.34 there means nothing.
+
+**More elastic noise trader, r in {1, 2}: the spread widens, a little.** The noise-optimal quotes are then narrower
+(spread 3.0) and informed traders can profit from them, so adverse selection costs the maker something. At
+lambda = 0.5 and 0.75 the maker mixes: for m = 2, 3, 4 it plays (4, 7), (4, 8) and (5, 8) with about 1/3 each
+(`quotes` column of `results/market_elastic.csv`): my reading is that randomising stops an informed trader from reading m off the
+quote and trading against the narrow one. Mean spread: 3.000, 3.000, 3.200, 3.200 for lambda = 0, 0.25,
+0.5, 0.75; cards 1 and 5 keep spread 3.0, cards 2 to 4 go to 3.33. Maker value: 1.225, 0.881, 0.575, 0.287.
+The direction is the one Glosten and Milgrom (1985) predict, more informed flow, wider spread, but the effect
+here is one step on an integer quote grid, not a smooth curve.
+
+**Mid-price versus fair value.** The mid-price is not E[V | m]. With the spec game the mid is 5.0, 6.0, 6.0, 6.0,
+7.0 for m = 1..5 while E[V | m] is 4.5, 5.25, 6.0, 6.75, 7.5: the maker shades its quotes toward 6, the centre of the
+noise traders' reservations, because that is where the noise trades. In this toy, where the noise trader's demand is
+centred decides the quotes more than the maker's own estimate of V does. I did not try to remove this.
+
+Four other noise settings (`results/market_summary.csv`, mean spread at lambda = 0, 0.25, 0.5, 0.75): r in {2}: 4.0
+at all four; r in {1, 2, 3, 4}: 5.00, 5.01, 5.02, 5.02; r in {1}: 2.60, 3.60, 3.51, 3.54 (a jump of 1.0 between
+lambda = 0 and 0.25, then flat, not monotone). I chose {1, 2} for the second table because it shows the effect with a clean
+mixed equilibrium; it was picked after looking at these runs, and the spec game's flat result is reported above as it came out.
+
 ## What didn't work
 
 1. **My first variants did not match OpenSpiel, and the cause was rounding, not a formula.** CFR and CFR+
@@ -272,7 +322,11 @@ The family column is the formula of the equilibrium family at alpha_hat = 0.2028
    ran at half speed because another job was on the same core; all engines slowed together, so ratios hold, and the
    medians come from the clean repetitions (rows are kept as measured in `results/speed.csv`). Treat absolute seconds as
    a rough guide; iteration counts are exact.
-7. **Smaller dead ends.** numba's on-disk cache of the self-recursive ES-MCCFR function caused a segmentation
+7. **The market game as specified shows no adverse selection.** With the spec's noise trader (r in {1, 2, 3}) the
+   mean spread is flat at 4.00 for lambda up to 0.75 (see the extension section), so I changed the noise trader's
+   elasticity to get a widening spread. That is a design change made after seeing the result, and the README says so
+   there. Two of the five settings I tried (r in {1} and r in {1, 2}) widen the spread; the other three are flat.
+8. **Smaller dead ends.** numba's on-disk cache of the self-recursive ES-MCCFR function caused a segmentation
    fault when it was also called from Python, so that function is not cached (the other kernels are). A published
    Leduc NashConv for vanilla CFR in the PSRO paper could not be matched by either of OpenSpiel's update schedules, so I
    use the published game value (-0.085606424078) as the Leduc reference instead.
@@ -281,7 +335,7 @@ The family column is the formula of the equilibrium family at alpha_hat = 0.2028
 
 ```
 pip install -r requirements.txt            # numpy, numba, matplotlib, pytest, open_spiel
-python -m pytest -q                         # 116 tests, about 30 s
+python -m pytest -q                         # 123 tests, about 30 s
 
 python scripts/kuhn.py --iters 100000                                   # Kuhn strategy, value, family check
 python scripts/convergence.py --game kuhn  --engine fast --iters 100000
@@ -298,6 +352,8 @@ python scripts/crosscheck.py br
 python scripts/crosscheck.py es
 python scripts/crosscheck.py summary
 python scripts/table.py --time && python scripts/table.py               # results table
+python scripts/market.py                                                # toy market game, results/market.csv
+python scripts/market.py --reservations 1 2 --out market_elastic.csv    # and the more elastic variant
 ```
 
 For timing, pin to one core (`taskset -c N ...`), set `OMP_NUM_THREADS=1`, and expect numbers to move with
@@ -320,6 +376,9 @@ and `--game kuhn --engine reference --iters 100000 --variants es_mccfr --seeds 0
   checked against OpenSpiel's evaluator too (`results/crosscheck_br.csv`).
 - Wall-clock numbers were measured on a shared 24-core host (load average 11-56 during the runs), pinned to one core.
   The CPU is an Intel Core Ultra 9 285K (no AVX-512; the numba code is plain loops, no hand-written SIMD).
+- The market game is a toy with 25 maker-card and lambda rows per setting; its exploitability bar (< 0.1 mbb, 1 bb = 1 unit of V)
+  is met for all of them, but there is no outside reference to check it against. It is tested against a brute-force
+  best quote at lambda = 0 and against the reference engine.
 - Not done: outcome-sampling or public-chance-sampling MCCFR, CFR+ with t^2 averaging, Texas hold'em or any abstraction,
   neural methods, a C++ port, multithreading. The numba engine was enough for the speed-up asked for.
 

@@ -235,3 +235,19 @@ Commands: `taskset -c 20 python scripts/table.py --time` (5 interleaved reps of 
 37. **README resume line uses X = 1 mbb/hand and N = 494** (Leduc CFR+, exact), plus the Kuhn -1/18 error and the OpenSpiel agreement to 4e-13 up to 1000 iterations.
 38. **Table timings use the quiet-host rerun**, first run kept as evidence (see above).
 39. **PSRO's published Leduc NashConv for vanilla CFR is mentioned in the README without numbers**, because the numbers that showed the mismatch are not saved under `results/`.
+
+### M6: toy market-making game (`cfr/games.py: MarketGame`, `scripts/market.py`, `tests/test_market.py`)
+Built only after M5 and the README were committed. Game as in SPEC M6, plus a constructor argument `reservations` (spec: (1, 2, 3)). Chance outcomes with probability 0 are dropped (so lambda = 0 has no informed-taker infosets, lambda = 1 no noise outcomes). Tree: 4646 nodes, 110 infosets (5 maker infosets with 21 quotes, 105 taker infosets with 3 actions) at lambda = 0.5; the existing flat-tree and numba code ran on it unchanged (max_actions = 21).
+Commands (core 20, load 17-26 at launch, ~1 s each, peak RSS 163 MB):
+`python scripts/market.py` and `python scripts/market.py --reservations 1 2 --out market_elastic.csv` (plus `--reservations 1`, `2`, `1 2 3 4` for the summary file).
+Results (CFR+, fast engine, stop at < 0.01 mbb, bar 0.1 mbb; every run is below the bar after 300-900 iterations; total 800-4200 iterations):
+- Spec game: mean spread 4.000 / 4.000 / 4.000 / 4.001 for lambda = 0 / .25 / .5 / .75 (pure quotes (3,7), (4,8), (4,8), (4,8), (5,9) for m = 1..5), maker value 1.400 / 1.050 / 0.700 / 0.350 = 1.4 (1 - lambda); lambda = 1: value 0, quotes not unique. **The spread does not widen**, so per the spec this is reported as found. Reason (README): the noise-optimal quotes put the informed trader exactly at zero expected profit (E[m | quote] + k = ask or bid at the edge cards).
+- Elastic noise (r in {1, 2}): mean spread 3.000 / 3.000 / 3.200 / 3.200; cards 2-4 mix (4,7), (4,8), (5,8) at about 1/3 each when lambda >= 0.5. Other settings: r = {2}: flat 4.0; r = {1,2,3,4}: 5.00-5.02; r = {1}: 2.60, 3.60, 3.51, 3.54.
+- The mid-price is not E[V | m]: it is shaded toward 6 (spec game mids 5, 6, 6, 6, 7 vs E[V|m] 4.5, 5.25, 6, 6.75, 7.5), because the noise traders' reservations are centred on 6.
+- Tests (7 new, 123 total pass in 30 s): tree shape, payoffs by hand (informed and noise, both sides, in and out of reservation), information (maker key independent of k, taker key independent of m), lambda = 0 equilibrium = brute-force best quote with exact fractions (both reservation sets; exploitability < 0.1 mbb and value within 2e-4), fast = reference engine on the market game, committed results below the bar. Mutation check: changing the prior mean 6 to 5 makes three of them fail.
+- Files: `results/market.csv`, `results/market_elastic.csv`, `results/market_summary.csv`.
+
+### Decisions (M6)
+40. **Spec game kept as the main M6 result, and the flat spread is reported as found.** A second noise setting (r in {1, 2}) is shown as a variant, chosen after looking at five settings; the README says so. The extra lambda = 1.0 is added as a degenerate end point (value 0).
+41. **`MarketGame` takes `reservations`** instead of a hard-coded set, so the variant needs no second class.
+42. **Stop at 0.01 mbb, not 0.1**, because mixed quotes are easier to read at the lower value; the 0.1 mbb iteration count is stored in the CSV (`iterations_below_0.1_mbb`).

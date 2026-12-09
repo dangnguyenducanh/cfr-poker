@@ -57,3 +57,62 @@ Files: `results/convergence_kuhn.csv` (70 checkpoints), `results/slopes_kuhn.jso
 
 ### Problems
 None. The skipped-infoset threshold (1e-6 reach) did not trigger at alpha_hat = 0.2028 (every infoset is reached).
+
+## Step 2: five variants and Leduc on the reference engine (M3, Leduc part of M4), 2026-12-09
+
+Run state at start: step 1 committed (66a76b6), clean tree, no background jobs. Host load average 30-75 during this step.
+
+### What was built
+- `cfr/games.py`: `Leduc` (rules of SPEC 3.2, OpenSpiel action ids and card ids). `Leduc(merge_suits=False)` default keeps the two suits apart (936 infosets, like OpenSpiel); `merge_suits=True` gives the 288 rank infosets.
+- `cfr/reference.py`: `CFR(game, variant)` for `cfr, cfr_linavg, cfr_plus, lcfr, dcfr`. The variants differ only in `update_regret` and `averaging_weight` (about 25 lines). Floating-point order made to equal OpenSpiel's (decision 19).
+- `scripts/convergence.py`: all games and variants; merges its rows into `results/convergence_<game>.csv` under a file lock, so variants can run as parallel processes with different `--iters`; `--slope-to` fixes the slope window.
+- `scripts/roundoff_check.py`: Leduc, 3 rounding situations vs OpenSpiel, up to 1000 iterations, one CSV per variant.
+- Tests: `test_leduc_game.py` (counts, rules, lockstep walk against OpenSpiel's tree), `test_variants.py` (table, live OpenSpiel every iteration, hand examples), `test_results.py` (committed results against the table). `python -m pytest -q`: 66 passed in 15 s (cores 20-21, peak RSS 97 MB).
+- Mutation check by hand: changing the LCFR discount to t/(t+2), dropping the RM+ clip, or adding 1 to the linear weight each makes `test_variants.py` fail.
+
+### Commands (core 20 or 21, thread env vars = 1, CUDA_VISIBLE_DEVICES="", load average 30-35 at launch)
+```
+python scripts/convergence.py --game kuhn  --iters 10000                        # 5 variants, 11 s
+python scripts/convergence.py --game leduc --iters 1000 --variants cfr cfr_linavg lcfr dcfr   # 4 min 38 s wall, RSS 35 MB
+python scripts/convergence.py --game leduc --iters 3000 --slope-to 1000 --variants cfr_plus   # 3 min 46 s wall, RSS 35 MB
+python scripts/plots.py
+python scripts/roundoff_check.py --variant {cfr,cfr_linavg,cfr_plus,lcfr,dcfr}  # cores 8-12 (free long-job cores), ~10 min each
+```
+Wall times include a best-response evaluation at each of ~60-100 checkpoints; they are not benchmark numbers (that is step 3).
+
+### Measured (exploitability, mbb/hand, 1 bb = 1 ante; OpenSpiel table of SPEC 5.0 in brackets)
+Kuhn, 5 variants, T = 1e4 (`results/convergence_kuhn.csv`): cfr 0.113324, cfr_linavg 0.0596519, cfr_plus 0.00963276 (SPEC 0.00963276), lcfr 0.0086115, dcfr 0.0238723. Every variant matches the table at t = 1, 10, 100, 1000 within 3.4e-6 (the table has 6 digits). cfr_linavg has no table entry.
+Slopes over t in [100, 1e4] (Burch: CFR -0.80, CFR+ -0.84): cfr -0.903, cfr_linavg -0.977, cfr_plus -0.957, lcfr -1.080, dcfr -0.975.
+
+Leduc, 936 infosets, T = 1000 (CFR+ to 3000) (`results/convergence_leduc.csv`):
+| variant | t=1 | t=10 | t=100 | t=1000 | max rel diff vs table |
+|---|---|---|---|---|---|
+| cfr | 2373.61 | 888.579 (888.579) | 95.7164 (95.7164) | 11.8178 (11.8178) | 8.7e-7 |
+| cfr_plus | 2373.61 | 610.439 (610.439) | 13.4160 (13.4160) | 0.257152 (0.257152) | 1.5e-6 |
+| lcfr | 2373.61 | 721.065 (721.065) | 34.4895 (34.4895) | 4.82613 (no entry) | 9.8e-7 |
+| dcfr | 2373.61 | 778.802 (778.802) | 7.75326 (7.75326) | 0.143468 (no entry) | 2.4e-7 |
+| cfr_linavg | 2373.61 | 740.961 | 132.953 | 80.4296 | (no entry; equals OpenSpiel to 0 at t=1000, see below) |
+- CFR+ at t = 3000: 0.0370500 mbb (OpenSpiel 0.0370500), player-0 value -0.0856051, |value + 0.085606424078| = 1.4e-7 (acceptance < 1e-3). At t = 1000 the value is -0.0855935.
+- CFR+ is 45.97x better than CFR at t = 1000 (OpenSpiel 46x; acceptance >= 10x).
+- Leduc slopes, window [10, 1000] (Burch: CFR -0.72, CFR+ -1.33): cfr -0.945, cfr_plus -1.651, cfr_linavg -0.552, lcfr -1.037, dcfr -1.804. CFR+ here is steeper than Burch's; his figure is for his own implementation and over a different range, so only the ordering (CFR+ much faster than CFR) is compared.
+- Leduc uniform NashConv 4.747222222222222 and first-action NashConv 2, both to 1e-12 (suited and merged trees). Leduc tree 9457 nodes (5520/3780/157), lockstep walk equals OpenSpiel's tree at every node (legal actions, player, chance outcomes, pot, terminal payoff).
+- `results/convergence.png`: two panels (Kuhn, Leduc), five variants each.
+
+### Roundoff finding (this is the main surprise of the step)
+My first version of the variants matched OpenSpiel's table at t <= 100 for CFR/CFR+ but missed at later checkpoints: Leduc CFR+ at t = 1000 gave 0.2450 instead of 0.2572 (4.7% off), LCFR at t = 100 gave 34.4898, DCFR at t = 100 gave 7.7542 instead of 7.7533. Cause, found by experiment and not a formula error: CFR is chaotic. A regret near zero changes sign because of a 1e-16 rounding difference, regret matching jumps, and the gap grows.
+- Evidence 1: with only the order of the sum over actions changed, my own DCFR went from 7.7542 to 7.7563 at t = 100.
+- Evidence 2 (`results/roundoff_leduc_<variant>.csv`, `tests/test_results.py`): copying OpenSpiel's order of floating-point operations (sums added from the left in `expected_value`; regret accumulated in place starting from the old regret; chance and opponent reach kept as two numbers and multiplied at the end; average weight as (w * reach) * sigma; discount factor formed before it multiplies the regret) gives relative differences to OpenSpiel of at most 5e-15 (cfr), 0 (cfr_linavg), 4e-13 (cfr_plus), 2e-14 (lcfr), 2e-13 (dcfr) at every checkpoint up to t = 1000.
+- Evidence 3: adding the sum over actions in reverse order, or merging suit-mirror infosets (288 instead of 936), starts equal and departs later: at t = 1000 the relative difference is 5e-5 / 1e-4 (cfr), 6e-2 / 2e-2 (cfr_plus), 3e-1 / 9e-2 (lcfr), 3e-1 / 5e-2 (dcfr), 1e-5 / 1e-4 (cfr_linavg). CFR+, LCFR and DCFR are 1e-4 or more away by t = 200.
+So the step-4 cross-check can demand 1e-9 agreement with OpenSpiel to t = 1000 only for this operation order and suited infosets. The fast engine of step 3 must either use the same order or the cross-check must report curves, not equality, for it (its equality to the reference is tested at T = 20 and 200, where rounding has not grown).
+
+### Decisions (step 2)
+19. **Leduc infosets are suited (936) by default; `merge_suits=True` gives the 288 of SPEC decision 5.** Reason: with 288 the sums are formed in a different order, and by the roundoff finding the curves then differ from OpenSpiel's by up to 6e-2 at t = 1000 (CFR+). Both are the same algorithm; the 288 version is tested (tree, NashConv) and available. The SPEC acceptance line "288 infosets" is met by `merge_suits=True`; the results files use the suited default so they match the table.
+20. **Floating-point operation order of `reference.py` follows OpenSpiel** (list above). A few places read slightly less naturally than the textbook form (`reach_opp` and `reach_chance` kept apart, a loop in `expected_value`); each has a comment saying why. Without this the M3 table check (rel 1e-5 at t = 1000) cannot pass for CFR+.
+21. **`update_regret(variant, new, t)` takes the regret already summed over histories** (old + this pass), because the code accumulates in place like OpenSpiel; the clip/discount is still applied once per infoset after the pass.
+22. **Leduc CFR+ runs to 3000 iterations in the same file as the 1000-iteration runs of the others**, with `--slope-to 1000` so slopes share a window. Reason: the t = 3000 value check needs it.
+23. **Leduc cfr_linavg is bad (80 mbb at 1000, worse than plain CFR's 11.8) and noisy.** Not a bug: OpenSpiel's `_CFRSolver(linear_averaging=True)` agrees with ours to 0 at every checkpoint. Plain regret matching has a jumpy current strategy, and weighting late iterations heavily lets that noise through. It goes into the README as a "what didn't work" item.
+24. **Long jobs used cores 8-12 (free since jane-street was dropped) for the roundoff runs**, 20-21 for convergence runs. None of these are timing numbers.
+
+### Problems
+- The first implementation failed the SPEC table at late checkpoints (roundoff, above); fixed by decisions 19-20. Nothing is blocked.
+- `tests/test_results.py` reads committed results, so it fails if the results files are deleted (intended).

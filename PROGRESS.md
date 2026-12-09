@@ -92,7 +92,7 @@ Leduc, 936 infosets, T = 1000 (CFR+ to 3000) (`results/convergence_leduc.csv`):
 | lcfr | 2373.61 | 721.065 (721.065) | 34.4895 (34.4895) | 4.82613 (no entry) | 9.8e-7 |
 | dcfr | 2373.61 | 778.802 (778.802) | 7.75326 (7.75326) | 0.143468 (no entry) | 2.4e-7 |
 | cfr_linavg | 2373.61 | 740.961 | 132.953 | 80.4296 | (no entry; equals OpenSpiel to 0 at t=1000, see below) |
-- CFR+ at t = 3000: 0.0370500 mbb (OpenSpiel 0.0370500), player-0 value -0.0856051, |value + 0.085606424078| = 1.4e-7 (acceptance < 1e-3). At t = 1000 the value is -0.0855935.
+- CFR+ at t = 3000: 0.0370500 mbb (OpenSpiel 0.0370500), player-0 value -0.0856051, |value + 0.085606424078| = 1.3e-6 (acceptance < 1e-3). At t = 1000 the value is -0.0855935.
 - CFR+ is 45.97x better than CFR at t = 1000 (OpenSpiel 46x; acceptance >= 10x).
 - Leduc slopes, window [10, 1000] (Burch: CFR -0.72, CFR+ -1.33): cfr -0.945, cfr_plus -1.651, cfr_linavg -0.552, lcfr -1.037, dcfr -1.804. CFR+ here is steeper than Burch's; his figure is for his own implementation and over a different range, so only the ordering (CFR+ much faster than CFR) is compared.
 - Leduc uniform NashConv 4.747222222222222 and first-action NashConv 2, both to 1e-12 (suited and merged trees). Leduc tree 9457 nodes (5520/3780/157), lockstep walk equals OpenSpiel's tree at every node (legal actions, player, chance outcomes, pot, terminal payoff).

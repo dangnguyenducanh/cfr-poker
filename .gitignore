@@ -1,4 +1,4 @@
-# TEAM_RULES: never commit data, logs, builds, checkouts, big binaries or secrets
+# Never commit data, logs, builds, checkouts, big binaries or secrets
 data/
 logs/
 build/

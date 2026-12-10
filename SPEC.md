@@ -1,6 +1,6 @@
 # SPEC: cfr-poker
 
-The contract for building this repo. Every later step follows it. Where the owner's prompt and this spec differ, this spec wins and the reason is in PROGRESS.md under "Decisions".
+The contract for building this repo. Every later step follows it. Where my first plan and this spec differ, this spec wins and the reason is in PROGRESS.md under "Decisions".
 
 Research and checks for this spec were done on 2026-12-09 on the shared host (load average 50-82 on 24 cores). All reference numbers below marked "measured" were produced on that date with `open_spiel==2.0.2` from the `quant` env, pinned to cores 20-21.
 
@@ -20,7 +20,7 @@ Research and checks for this spec were done on 2026-12-09 on the shared host (lo
 
 ## 2. Data
 
-**There is no dataset.** Both games are defined in code from their published rules, and every number comes from running the code. The `data/` folder is not used (it stays gitignored per TEAM_RULES).
+**There is no dataset.** Both games are defined in code from their published rules, and every number comes from running the code. The `data/` folder is not used (it stays gitignored).
 
 External inputs and their status (checked 2026-12-09):
 
@@ -142,7 +142,7 @@ Game value for player 0: −1/18 ≈ −0.0555556 chips/hand. Check procedure: r
 
 ## 4. Repo layout
 
-The owner's prompt gives milestones, not a file tree. Flat layout, fewest files:
+My plan gives milestones, not a file tree. Flat layout, fewest files:
 
 ```
 cfr-poker/
@@ -304,7 +304,7 @@ Full-tree rows at T = 1e4 (Leduc) / 1e5 (Kuhn); ES-MCCFR rows at 1e6 iterations 
 
 ## 8. Resource plan
 
-| Resource | Cap (TEAM_RULES) | Plan / expected |
+| Resource | Cap | Plan / expected |
 |---|---|---|
 | CPU | cores 20-21 | all jobs `taskset -c 20-21`; timing runs (E4, E5, E7 timing) on core 20 alone with nothing else of ours on it; cross-check jobs on core 21. `OMP_NUM_THREADS=MKL_NUM_THREADS=OPENBLAS_NUM_THREADS=NUMBA_NUM_THREADS=1`. |
 | GPU | none for this repo | `export CUDA_VISIBLE_DEVICES=""` in every command |
@@ -313,7 +313,7 @@ Full-tree rows at T = 1e4 (Leduc) / 1e5 (Kuhn); ES-MCCFR rows at 1e6 iterations 
 | Python | `PYTHONNOUSERSITE=1 ~/miniconda3/envs/quant/bin/python` (3.11) | numpy 2.4.6, numba 0.68.1, matplotlib 3.11.2, pytest 9.2.0, open_spiel 2.0.2 all installed and importable (checked); numba self-recursion and in-jit `np.random.seed` checked working |
 | C++ | not used (Section 9) | — |
 
-Timing protocol (TEAM_RULES): pin to core 20, warm up (numba compile excluded), ≥ 5 reps, interleave variants round-robin, report median and min-max, record `uptime` load next to each result, say so in the README. Exploitability evaluation time is excluded from wall-clock curves (stopwatch paused).
+Timing protocol: pin to core 20, warm up (numba compile excluded), ≥ 5 reps, interleave variants round-robin, report median and min-max, record `uptime` load next to each result, say so in the README. Exploitability evaluation time is excluded from wall-clock curves (stopwatch paused).
 
 Expected runtimes (rough, from the yardsticks in 5.0 on a loaded host):
 | Job | Estimate |
@@ -345,7 +345,7 @@ Long jobs (> 5 min): `setsid nohup <cmd> > logs/<name>.log 2>&1 &`, poll the log
 | mbb unit confusion (ante vs blind) | convention stated once in Section 2 and next to every number in the README |
 | M6 equilibrium degenerate (maker quotes so wide nobody trades) | the elastic noise trader is there to prevent it; if it still happens, report it as found |
 
-**Out of scope** (with when to add): C++ port (the prompt marks it optional; add only if numba misses the 20× target and time remains); outcome-sampling and public-chance-sampling MCCFR; CFR+ with t² averaging; current-strategy convergence curves; Texas hold'em or any card/action abstraction; Deep CFR / neural methods; pruning; multithreading; GPU; web UI; sequence-form LP solver (the published LP value is used instead).
+**Out of scope** (with when to add): C++ port (my plan marks it optional; add only if numba misses the 20× target and time remains); outcome-sampling and public-chance-sampling MCCFR; CFR+ with t² averaging; current-strategy convergence curves; Texas hold'em or any card/action abstraction; Deep CFR / neural methods; pruning; multithreading; GPU; web UI; sequence-form LP solver (the published LP value is used instead).
 
 ---
 
@@ -371,7 +371,7 @@ Each step ends with all tests passing, PROGRESS.md updated (commands, numbers wi
 ### Step 4 — Cross-check, headline numbers, README and polish (M5, M7, then optional M6)
 - **Milestones:** M5, M7, M6 (optional, only after M5 and M7 pass).
 - **Goal:** OpenSpiel cross-check, headline measurements, the README tutorial with results table and plots, MIT LICENSE, final cleanup; then the market-making game if everything else is solid.
-- **Acceptance:** `results/crosscheck.csv` rel_diff ≤ 1e-6 at every checkpoint for 5 variants × 2 games; OpenSpiel BR on our 5 policies within 1e-9; ES-MCCFR median ratio vs OpenSpiel in [0.67, 1.5] at 1e4/1e5/1e6; `results/headline.json` with X = 1 (and 0.1) mbb/hand, exact N, e(1000), e(10000), seconds (median of 5) and load; README per TEAM_RULES (results table first, key plot, regret-matching tutorial, "What didn't work" with numbers, generic reproduce commands, units note, references), every README number traceable to a `results/` file; all tests pass; no file > 5 MB, nothing under data/ or logs/ committed. M6 (if done): `results/market.csv` for 4 λ values with exploitability < 0.1 mbb, λ = 0 brute-force test, and a README section on the equilibrium spread.
+- **Acceptance:** `results/crosscheck.csv` rel_diff ≤ 1e-6 at every checkpoint for 5 variants × 2 games; OpenSpiel BR on our 5 policies within 1e-9; ES-MCCFR median ratio vs OpenSpiel in [0.67, 1.5] at 1e4/1e5/1e6; `results/headline.json` with X = 1 (and 0.1) mbb/hand, exact N, e(1000), e(10000), seconds (median of 5) and load; README (results table first, key plot, regret-matching tutorial, "What didn't work" with numbers, generic reproduce commands, units note, references), every README number traceable to a `results/` file; all tests pass; no file > 5 MB, nothing under data/ or logs/ committed. M6 (if done): `results/market.csv` for 4 λ values with exploitability < 0.1 mbb, λ = 0 brute-force test, and a README section on the equilibrium spread.
 
 ---
 

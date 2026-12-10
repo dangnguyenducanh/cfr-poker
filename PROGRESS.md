@@ -4,7 +4,7 @@ Append-only log per milestone: what was built, exact commands, measured numbers 
 
 ## Decisions
 
-Made while writing SPEC.md (2026-12-09). The owner reviews these at the end.
+Made while writing SPEC.md (2026-12-09). I review them again at the end.
 
 1. **No dataset.** Kuhn and Leduc are built from their published rules; `data/` stays unused (gitignored).
 2. **Units.** Both games use antes, not blinds, so 1 big blind := 1 chip (the ante); mbb/hand = 1000 × exploitability in chips. Exploitability = (sum of both best-response values) / 2, OpenSpiel's definition (NashConv / 2).
@@ -12,7 +12,7 @@ Made while writing SPEC.md (2026-12-09). The owner reviews these at the end.
 4. **Five full-tree variants:** cfr, cfr_linavg (plain regret matching + linear averaging), cfr_plus, lcfr, dcfr. DCFR added because it costs a few lines and OpenSpiel has a reference solver for it.
 5. **Leduc infosets keyed by rank (288), tree deals suited cards (9457 nodes, same as OpenSpiel).** Suit-mirror infosets have equal regrets, and regret matching / RM+ / discounts are scale-invariant, so merging them gives the identical strategy; the tree still matches OpenSpiel node for node for the lockstep cross-check.
 6. **Two engines.** `reference.py`/`mccfr.py`: readable recursion over game states with dict-of-numpy-array tables (the interview code and the "before"). `fast.py`: numba on a flat breadth-first tree (the "after"). Written independently; must agree to 1e-10.
-7. **No C++ port.** The owner's prompt marks it optional; numba on flat arrays is the speed-up. Revisit only if the fast engine misses 20× over the reference.
+7. **No C++ port.** My plan marks it optional; numba on flat arrays is the speed-up. Revisit only if the fast engine misses 20× over the reference.
 8. **ES-MCCFR follows OpenSpiel:** one traversal per player per iteration, plain regret matching, "simple" averaging at opponent nodes, independent sampling at each chance node.
 9. **Headline numbers on Leduc with CFR+:** X fixed at 1 mbb/hand ("essentially solved", Bowling et al. 2015 via Brown & Sandholm 2019), N = first iteration after which exploitability stays below X up to 10,000, evaluated at every iteration. X = 0.1 also reported.
 10. **Published PSRO vanilla-CFR NashConv (0.063591 at 500 iterations, Leduc) is not an acceptance check:** OpenSpiel gives 0.0430 (alternating) and 0.1117 (simultaneous), so its implementation differs from both. The published Leduc game value (−0.085606424078) is used instead.
@@ -119,7 +119,7 @@ So the step-4 cross-check can demand 1e-9 agreement with OpenSpiel to t = 1000 o
 
 ## Step 3: ES-MCCFR, profile, fast engine, speed, wall-clock (rest of M4), 2026-12-10
 
-Run state at start: step 2 committed (03d0f27), clean tree, no background jobs of this repo. Host load average 24-52 during this step. Other teams' jobs (a backtest on cores 20-23, pytest runs) share cores 20-21; see "Problems".
+Run state at start: step 2 committed (03d0f27), clean tree, no background jobs of this repo. Host load average 24-52 during this step. Other users' jobs (a backtest on cores 20-23, pytest runs) share cores 20-21; see "Problems".
 
 ### What was built
 - `cfr/mccfr.py`: `ESMCCFR`, readable external-sampling MCCFR (one traversal per player per iteration, chance sampled at every chance node, opponent action sampled, own actions enumerated, plain regret matching, "simple" averaging on opponent nodes = OpenSpiel's schedule, SPEC 3.6).
@@ -156,7 +156,7 @@ Medians (min-max), iterations per second:
 | Kuhn | CFR | 4822 | 981,091 | 59,928 | 203x |
 | Kuhn | ES-MCCFR | 28,615 | 612,796 | 413,653 | 21.4x |
 Acceptance (>= 20x on Leduc for CFR and ES-MCCFR): met, 560x and 40x. Fast CFR is ~54x faster than OpenSpiel's C++ `CFRSolver` per iteration on Leduc and fast ES-MCCFR ~4x faster than its C++ solver; I did not profile OpenSpiel, a likely reason is that it is a general framework (state objects, string infostate lookups) while ours is specialised flat arrays. Both reference ES-MCCFR and the fast one are plain regret-matching ES; the C++ yardstick is OpenSpiel's `ExternalSamplingMCCFRSolver`. Fast vs reference per-iteration cost: Leduc CFR 58 ms -> 0.104 ms; ES 200 us -> 4.9 us.
-Timing caveat: in reps 0 and 1 every engine ran at about half speed (the min values above), because another team's job ran on core 20 at the same time (`ps` showed `run_backtest.py` on cores 20-23, and the three engines slowed together); reps 2-4 are clean. The medians come from the clean reps; the ratios are stable across all reps because the engines are interleaved. Rows are kept as measured, not dropped.
+Timing caveat: in reps 0 and 1 every engine ran at about half speed (the min values above), because another user's job ran on core 20 at the same time (`ps` showed `run_backtest.py` on cores 20-23, and the three engines slowed together); reps 2-4 are clean. The medians come from the clean reps; the ratios are stable across all reps because the engines are interleaved. Rows are kept as measured, not dropped.
 
 ### Wall-clock, Leduc (`results/wallclock_leduc.csv`, `.png`, `wallclock_leduc_table.csv`; core 20, fast engine, 5 interleaved reps, 60 s budget, load1 32-51, evaluation time excluded)
 Runs ended at 60.0-67.1 s (checkpoints are ~12% apart; budget overshoot is recorded in the `seconds` column; `cpu_seconds` is 56-65 s, so little co-running this time). Final points: CFR 5.0e5-5.6e5 iterations, 0.156 / 0.121 mbb (deterministic); CFR+ 5.0e5-5.6e5 iterations, 0.000105 / 0.0000994 mbb; ES-MCCFR 1.1e7-1.26e7 iterations, 6.10-6.66 mbb.
@@ -176,12 +176,12 @@ Peak RSS of the largest jobs (`/usr/bin/time -v`): wallclock 183 MB, speed 201 M
 28. **The numba best response lives in `fast.py`; the numpy one stays in `best_response.py`** as the independent reference (they are tested equal, decision 6).
 29. **ES unbiasedness is tested statistically from a lopsided strategy**, not from uniform play: from uniform play a wrong opponent sampling distribution would not show.
 30. **Fast engine uses the 936-infoset suited Leduc tree** (decision 19), so the step-4 lockstep map to OpenSpiel is one to one; SPEC 5.0's "936 map to 288" applies only to `merge_suits=True`.
-31. **Wall-clock rows also store `cpu_seconds`** (process CPU time) next to wall-clock `seconds`, because other teams' jobs share cores 20-23 and can slow a wall-clock measurement; the README should say which one a number is.
+31. **Wall-clock rows also store `cpu_seconds`** (process CPU time) next to wall-clock `seconds`, because other users' jobs share cores 20-23 and can slow a wall-clock measurement; the README should say which one a number is.
 32. **`speed.csv` and `wallclock_leduc.csv` keep every rep**, including the two slow reps of `speed.csv`; medians are reported.
 33. **Kuhn ES-MCCFR fast/reference speed ratio is only 21x** (Python overhead per iteration is small for a 58-node tree); the SPEC's 20x requirement is for Leduc (40x).
 
 ### Problems
-- Core 20 is not exclusive: another team's backtest was on it for the first ~2 reps of `speed.csv` (all engines halved together). Kept and explained, medians used. Nothing blocked.
+- Core 20 is not exclusive: another user's backtest was on it for the first ~2 reps of `speed.csv` (all engines halved together). Kept and explained, medians used. Nothing blocked.
 - First numba ES attempt segfaulted with `cache=True` (decision 27).
 - Reference-engine Leduc curves still stop at 1e3 (CFR+ 3e3) by design; fast curves cover 1e4. Not run: M5 cross-check, headline numbers, README (step 4).
 

@@ -1,4 +1,4 @@
-"""The numbers of the CV bullet: Leduc hold'em, CFR+ average strategy, fast engine, exact best response.
+"""The headline numbers: Leduc hold'em, CFR+ average strategy, fast engine, exact best response.
 
   python scripts/headline.py        (about 2 minutes; pin it: taskset -c 20 ...)
 

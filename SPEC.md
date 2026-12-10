@@ -14,8 +14,7 @@ Research and checks for this spec were done on 2026-12-09 on the shared host (lo
 
 **Why a quant firm cares.** Trading is a repeated game with hidden information: the other side knows something you don't, and you price that in. CFR is self-play driven by expected-value regret. Exploitability is a worst-case P&L number: how much a perfect adversary who knows your strategy wins per hand. The optional market-making game (M6) makes the link concrete: the equilibrium bid-ask spread widens when more of the order flow is informed (adverse selection).
 
-**Target CV bullet** (from the brief, placeholders filled only from README numbers):
-> Implemented CFR, CFR+ and Monte Carlo CFR for Kuhn and Leduc poker; drove exploitability below [X] milli-big-blinds per hand in [N] iterations, matched Kuhn's known equilibrium value of −1/18, and cross-checked against DeepMind's OpenSpiel.
+**Headline claim**: exploitability below [X] milli-big-blinds per hand in [N] iterations, Kuhn's known equilibrium value of −1/18 matched, and a cross-check against DeepMind's OpenSpiel. The placeholders are filled only from README numbers.
 
 ---
 
@@ -164,7 +163,7 @@ cfr-poker/
 │   ├── profile_speed.py  # M4: cProfile of reference engine + iterations/s table (reference, fast, OpenSpiel C++)
 │   ├── wallclock.py      # M4: exploitability vs wall-clock, Leduc, CFR / CFR+ / ES-MCCFR, 5 interleaved reps
 │   ├── crosscheck.py     # M5: OpenSpiel solvers vs ours, OpenSpiel BR on our policies, ES-MCCFR seeds
-│   ├── headline.py       # bullet numbers [X], [N]
+│   ├── headline.py       # headline numbers [X], [N]
 │   ├── market.py         # M6 (optional)
 │   └── plots.py          # all figures from results/*.csv
 ├── tests/                # pytest; all pass before every commit
@@ -269,12 +268,12 @@ Opens with the results table (Section 7), then the key plot, the rules of both g
 
 ---
 
-## 6. Measurement plan for the CV bullet
+## 6. Measurement plan for the headline numbers
 
 | Placeholder / claim | Metric | Script → file | Protocol |
 |---|---|---|---|
 | [X] mbb/hand | Exploitability threshold: **X = 1 mbb/hand** (Brown & Sandholm 2019 quote Bowling et al. 2015: 1 mbb/g is "essentially solved"). Also report X = 0.1. | `scripts/headline.py` → `results/headline.json` | Leduc hold'em, CFR+ average strategy, fast engine, exact BR (Section 3.7), 1 bb := 1 ante chip. |
-| [N] iterations | Smallest t such that e(σ̄^{t'}) < X for every t' ∈ [t, 10,000] | same | Exploitability evaluated at **every** iteration t = 1..10,000 (no grid), so N is exact. Also record e at t = 1000 and t = 10,000, and wall-clock seconds to N (median of 5 reps, core 20, load recorded). If X is not reached by 10,000, N = "not reached" and the bullet uses the measured e(10,000) instead. |
+| [N] iterations | Smallest t such that e(σ̄^{t'}) < X for every t' ∈ [t, 10,000] | same | Exploitability evaluated at **every** iteration t = 1..10,000 (no grid), so N is exact. Also record e at t = 1000 and t = 10,000, and wall-clock seconds to N (median of 5 reps, core 20, load recorded). If X is not reached by 10,000, N = "not reached" and the headline uses the measured e(10,000) instead. |
 | "matched Kuhn's −1/18" | \|u_0(σ̄) + 1/18\| after 100,000 vanilla CFR iterations, exact tree expectation | `scripts/kuhn.py` → `results/kuhn.json` | also α̂ and max family deviation |
 | "cross-checked against OpenSpiel" | max rel_diff over all deterministic checkpoints; max BR abs diff; ES median ratio | `scripts/crosscheck.py` → `results/crosscheck*.csv` | Section M5 |
 
@@ -297,7 +296,7 @@ Expectation from OpenSpiel's CFR+ (100 → 13.4 mbb, 1000 → 0.257 mbb): N for 
 
 **README results table** (one row per game × algorithm):
 | Game | Algorithm | Iterations | Wall-clock s (median of 5) | Exploitability (mbb/hand) | Player-0 value (chips) | OpenSpiel exploitability, same iteration (mbb/hand) | Rel. diff |
-Full-tree rows at T = 1e4 (Leduc) / 1e5 (Kuhn); ES-MCCFR rows at 1e6 iterations (median of 5 seeds, OpenSpiel column = median of its 5 seeds). Under the table: Kuhn α̂, family deviation, |value + 1/18|; Leduc |value + 0.085606424078|; the bullet numbers X, N.
+Full-tree rows at T = 1e4 (Leduc) / 1e5 (Kuhn); ES-MCCFR rows at 1e6 iterations (median of 5 seeds, OpenSpiel column = median of its 5 seeds). Under the table: Kuhn α̂, family deviation, |value + 1/18|; Leduc |value + 0.085606424078|; the headline numbers X, N.
 
 **Key plot:** `results/convergence.png` — two panels (Kuhn, Leduc), log-log exploitability in mbb/hand vs iterations, 5 full-tree variants, with a dashed 1 mbb line and an O(1/√T) guide. Secondary: `results/wallclock_leduc.png`.
 
@@ -371,7 +370,7 @@ Each step ends with all tests passing, PROGRESS.md updated (commands, numbers wi
 
 ### Step 4 — Cross-check, headline numbers, README and polish (M5, M7, then optional M6)
 - **Milestones:** M5, M7, M6 (optional, only after M5 and M7 pass).
-- **Goal:** OpenSpiel cross-check, bullet measurements, the README tutorial with results table and plots, MIT LICENSE, final cleanup; then the market-making game if everything else is solid.
+- **Goal:** OpenSpiel cross-check, headline measurements, the README tutorial with results table and plots, MIT LICENSE, final cleanup; then the market-making game if everything else is solid.
 - **Acceptance:** `results/crosscheck.csv` rel_diff ≤ 1e-6 at every checkpoint for 5 variants × 2 games; OpenSpiel BR on our 5 policies within 1e-9; ES-MCCFR median ratio vs OpenSpiel in [0.67, 1.5] at 1e4/1e5/1e6; `results/headline.json` with X = 1 (and 0.1) mbb/hand, exact N, e(1000), e(10000), seconds (median of 5) and load; README per TEAM_RULES (results table first, key plot, regret-matching tutorial, "What didn't work" with numbers, generic reproduce commands, units note, references), every README number traceable to a `results/` file; all tests pass; no file > 5 MB, nothing under data/ or logs/ committed. M6 (if done): `results/market.csv` for 4 λ values with exploitability < 0.1 mbb, λ = 0 brute-force test, and a README section on the equilibrium spread.
 
 ---

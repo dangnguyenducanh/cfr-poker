@@ -1,19 +1,58 @@
 # cfr-poker
 
-Counterfactual regret minimization (CFR) from scratch for Kuhn poker and Leduc hold'em: vanilla CFR, CFR+,
+Counterfactual regret minimization from scratch for Kuhn poker and Leduc hold'em, checked against OpenSpiel.
+
+## 1. Project Introduction
+
+I built counterfactual regret minimization (CFR) from scratch for Kuhn poker and Leduc hold'em: vanilla CFR, CFR+,
 linear averaging, Linear CFR, Discounted CFR and external-sampling Monte Carlo CFR. An exact best response
-measures how exploitable each strategy is. Everything is checked against DeepMind's OpenSpiel.
+measures how exploitable each strategy is, and everything is checked against DeepMind's OpenSpiel.
 
-Two engines, written separately. `cfr/reference.py` is plain recursion over game states: the code to read.
-`cfr/fast.py` is the same maths on flat numpy arrays with numba: the code that is fast. They give
-identical numbers (difference 0.0), and both match OpenSpiel.
+The problem is how to find an unexploitable strategy in a game with hidden information, and how to show that you
+found it. Exploitability is a worst-case number: the amount a perfect opponent who knows your strategy wins per
+hand. I wanted a small, fully checkable setting where that number can be computed exactly, so I wrote two
+engines, one to read and one that is fast, and compared both with an independent implementation.
 
-Units. Both games use antes, not blinds. 1 big blind (bb) is defined as 1 ante chip, so
+Headline result: on Leduc hold'em, CFR+ brings exploitability below 1 mbb/hand after 494 iterations. On Kuhn
+poker, vanilla CFR matches the equilibrium value -1/18 with error 8.0e-7, and all five deterministic variants
+match OpenSpiel's exploitability to a relative difference of 4e-13 or better up to 1000 iterations.
+
+## 2. Project Overview, Features and Results
+
+### Features
+
+- Five deterministic CFR variants (`cfr`, `cfr_linavg`, `cfr_plus`, `lcfr`, `dcfr`) and external-sampling MCCFR,
+  on Kuhn poker and Leduc hold'em.
+- Exact best response and exploitability for any policy (`cfr/best_response.py`).
+- Two engines, written separately. `cfr/reference.py` is plain recursion over game states: the code to read.
+  `cfr/fast.py` is the same maths on flat numpy arrays with numba: the code that is fast. They give
+  identical numbers (difference 0.0), and both match OpenSpiel.
+- A cross-check against OpenSpiel's solvers and evaluator, and a toy market-making game solved with the same code.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    G["cfr/games.py<br/>Kuhn, Leduc, market game"] --> T["cfr/tree.py<br/>flat game tree"]
+    G --> R["cfr/reference.py<br/>readable engine"]
+    T --> F["cfr/fast.py<br/>numba engine"]
+    G --> M["cfr/mccfr.py<br/>external-sampling MCCFR"]
+    R --> B["cfr/best_response.py<br/>exploitability"]
+    F --> B
+    M --> B
+    B --> S["scripts/*.py"]
+    S --> O["results/<br/>CSV, JSON, PNG"]
+    S -. "checked against" .-> OS["OpenSpiel"]
+```
+
+### Units
+
+Both games use antes, not blinds. 1 big blind (bb) is defined as 1 ante chip, so
 **mbb/hand = 1000 x chips**. Exploitability is the average of the two best-response values (OpenSpiel's
 definition, NashConv / 2): the amount a perfect opponent who knows your strategy wins per hand. Because the
 bb here is an ante, these mbb numbers are not comparable with mbb numbers from Texas hold'em papers.
 
-## Results
+### Results
 
 All rows are the average strategy. Full-tree methods: Kuhn after 100,000 iterations, Leduc after 10,000
 (deterministic, one run). External-sampling MCCFR: 1,000,000 iterations, median of 5 seeds (OpenSpiel
@@ -64,11 +103,7 @@ curve is not monotone (its lowest point, 0.00587, is at iteration 9936), so N is
 crosses X, not the first. OpenSpiel's CFR+ gives the same numbers at iterations 493 and 494 to 2.8e-14.
 One iteration costs about 0.1 ms (10,000 iterations: 1.08 s in that run).
 
-Resume line that these numbers support: "drove exploitability below 1 mbb/hand in 494 CFR+ iterations on Leduc
-hold'em (1 bb = 1 ante), matched Kuhn's equilibrium value -1/18 (error 8e-7), and matched OpenSpiel's
-exploitability to 4e-13 (relative) for all five deterministic variants up to 1000 iterations".
-
-## Convergence
+### Convergence
 
 ![Exploitability against iterations, five variants, Kuhn and Leduc](results/convergence.png)
 
@@ -92,7 +127,7 @@ What the plot shows:
 Slopes depend on the window and on the sawtooth of the curves, so the comparison with Burch's thesis (his own
 implementation, his own range) is loose. Only the ordering is meaningful: CFR+ is much steeper than CFR on Leduc.
 
-### Wall-clock time on Leduc
+#### Wall-clock time on Leduc
 
 ![Exploitability against wall-clock time on Leduc](results/wallclock_leduc.png)
 
@@ -107,7 +142,7 @@ something). Seconds until the first checkpoint below each threshold (median of 5
 | CFR+ | 0.00379 | 0.0170 | 0.0519 |
 | External-sampling MCCFR | 0.290 | 24.5 | not reached in 60 s (0 of 5 runs) |
 
-### Speed of the engines
+#### Speed of the engines
 
 `python scripts/profile_speed.py --speed`, `results/speed.csv`: iterations per second, median of 5 interleaved
 repetitions of at least 5 s, one pinned core, load average 22-41. OpenSpiel's C++ solvers are listed as a yardstick.
@@ -125,7 +160,7 @@ shows why: in 3.63 s for 20 Leduc CFR iterations under the profiler, the game-st
 `utility` 0.22 s), and the arithmetic of `expected_value` takes 0.09 s. The fast engine never builds a state or a string. I did not profile OpenSpiel; the
 reason it is slower than the fast engine is a guess (it is a general framework, ours is specialised).
 
-## The games
+### The games
 
 **Kuhn poker** (Kuhn 1950). Three cards: J < Q < K. Each player antes 1 chip and gets one card. Player 0 acts
 first: pass or bet 1. After a pass, player 1 may pass (showdown for 1 chip) or bet 1; after a bet, player 1 may
@@ -142,7 +177,7 @@ with the public card wins, otherwise the higher card, and equal cards split. 936
 suits of a card are merged), 9457 tree nodes. Action ids and card ids equal OpenSpiel's, so the two trees can be
 walked in lockstep (tested, and used to hand our policies to OpenSpiel).
 
-## Method: CFR as a short tutorial
+### Method: CFR as a short tutorial
 
 Notation. A history h is the sequence of moves so far (chance included). An information set I is the set of
 histories that one player cannot tell apart (same private card, same public moves). A strategy sigma gives a
@@ -233,7 +268,7 @@ The family column is the formula of the equilibrium family at alpha_hat = 0.2028
 | 1 | Q:b | 0.3334 | 1/3 |
 | 1 | K:b | 1.0000 | 1 |
 
-## Extension: a toy market-making game
+### Extension: a toy market-making game
 
 A two-player zero-sum game in the same code (`MarketGame` in `cfr/games.py`, solved by `python scripts/market.py`)
 to see the link between hidden information and a bid-ask spread. It is a toy; nothing in it is calibrated to a market.
@@ -283,7 +318,7 @@ at all four; r in {1, 2, 3, 4}: 5.00, 5.01, 5.02, 5.02; r in {1}: 2.60, 3.60, 3.
 lambda = 0 and 0.25, then flat, not monotone). I chose {1, 2} for the second table because it shows the effect with a clean
 mixed equilibrium; it was picked after looking at these runs, and the spec game's flat result is reported above as it came out.
 
-## What didn't work
+### What didn't work
 
 1. **My first variants did not match OpenSpiel, and the cause was rounding, not a formula.** CFR and CFR+
    matched OpenSpiel's published numbers up to 100 iterations, then drifted: Leduc CFR+ at 1000 iterations gave
@@ -331,12 +366,41 @@ mixed equilibrium; it was picked after looking at these runs, and the spec game'
    Leduc NashConv for vanilla CFR in the PSRO paper could not be matched by either of OpenSpiel's update schedules, so I
    use the published game value (-0.085606424078) as the Leduc reference instead.
 
-## Reproduce
+## 3. Tech Stack, APIs, and Other Resources
+
+- **Languages and libraries.** Python 3.11, numpy 2.4.6, numba 0.68.1, matplotlib 3.11.2, pytest 9.2.0
+  (pinned in `requirements.txt`). Tested against OpenSpiel 2.0.2 (`open_spiel`); no other versions were tried.
+- **Tools.** `taskset` to pin timing runs to one core, `OMP_NUM_THREADS=1`.
+- **External APIs.** None. OpenSpiel is used as a local library, as the reference to compare against.
+- **Datasets.** There is no dataset. Both games are defined in code from their published rules; every number
+  comes from running the code. Nothing is downloaded or redistributed.
+- **Papers and prior work.**
+
+- H. W. Kuhn (1950). A simplified two-person poker. Contributions to the Theory of Games 1.
+- M. Zinkevich, M. Johanson, M. Bowling, C. Piccione (2007). Regret Minimization in Games with Incomplete Information. NeurIPS.
+- T. W. Neller, M. Lanctot (2013). An Introduction to Counterfactual Regret Minimization. http://modelai.gettysburg.edu/2013/cfr/cfr.pdf
+- M. Lanctot, K. Waugh, M. Zinkevich, M. Bowling (2009). Monte Carlo Sampling for Regret Minimization in Extensive Games. NeurIPS.
+- O. Tammelin (2014). Solving Large Imperfect Information Games Using CFR+. arXiv:1407.5042.
+- N. Brown, T. Sandholm (2019). Solving Imperfect-Information Games via Discounted Regret Minimization. AAAI. arXiv:1809.04040.
+- F. Southey et al. (2005). Bayes' Bluff: Opponent Modelling in Poker. UAI. arXiv:1207.1411.
+- M. Johanson, K. Waugh, M. Bowling, M. Zinkevich (2011). Accelerating Best Response Calculation in Large Extensive Games. IJCAI.
+- M. Lanctot et al. (2017). A Unified Game-Theoretic Approach to Multiagent Reinforcement Learning. NeurIPS. arXiv:1711.00832. (Leduc value -0.085606424078)
+- M. Lanctot et al. (2019). OpenSpiel: A Framework for Reinforcement Learning in Games. arXiv:1908.09453.
+- N. Burch (2017). Time and Space: Why Imperfect Information Games are Hard. PhD thesis, University of Alberta.
+- Code read for reference: google-deepmind/open_spiel, int8/counterfactual-regret-minimization, lifrordi/DeepStack-Leduc.
+
+## 4. Getting Started: Setup and Running Instructions
+
+Prerequisites: Python 3.11 and the packages in `requirements.txt`. The pinned versions are the ones I tested.
 
 ```
 pip install -r requirements.txt            # numpy, numba, matplotlib, pytest, open_spiel
 python -m pytest -q                         # 123 tests, about 30 s
+```
 
+Reproduce each result (the commands write the files named in section 2 under `results/`):
+
+```
 python scripts/kuhn.py --iters 100000                                   # Kuhn strategy, value, family check
 python scripts/convergence.py --game kuhn  --engine fast --iters 100000
 python scripts/convergence.py --game leduc --engine fast --iters 10000
@@ -346,7 +410,7 @@ python scripts/plots.py                                                 # result
 python scripts/profile_speed.py --profile
 python scripts/profile_speed.py --speed                                 # pin to one core for timing
 python scripts/wallclock.py                                             # about 16 minutes
-python scripts/headline.py                                              # bullet numbers, about 1 minute
+python scripts/headline.py                                              # headline numbers, about 1 minute
 python scripts/crosscheck.py det --game leduc --variant cfr_plus --long # repeat per game and variant
 python scripts/crosscheck.py br
 python scripts/crosscheck.py es
@@ -363,16 +427,35 @@ rows in `results/convergence_*.csv` come from `python scripts/convergence.py --g
 `--game leduc --iters 1000 --variants cfr cfr_linavg lcfr dcfr`, `--game leduc --iters 3000 --slope-to 1000 --variants cfr_plus`,
 and `--game kuhn --engine reference --iters 100000 --variants es_mccfr --seeds 0 1 2 3 4`.
 
-## Data notes and limits
+## 5. How to Contribute and Report Issues
 
-- There is no dataset. Both games are defined in code from their published rules; every number comes from running the code.
+Open issues and pull requests at https://github.com/dangnguyenducanh/cfr-poker.
+
+Before a pull request, run the test suite from the repository root and make sure it passes:
+
+```
+python -m pytest -q
+```
+
+If you change anything that moves a number, rerun the script that writes it (section 4) so the files under
+`results/` and the tables in this README stay in step.
+
+## 6. Conclusion and License
+
+The project shows that CFR+ and its discounted variants solve Leduc hold'em to well under 1 mbb/hand in a few
+hundred to a few thousand iterations, that a readable engine and a fast one give identical numbers, and that both
+agree with OpenSpiel to rounding error (the failed first attempt in "What didn't work" explains why matching it
+digit for digit needed its order of floating-point operations).
+
+Limits and caveats:
+
 - Tested against OpenSpiel 2.0.2, Python 3.11, numpy 2.4.6, numba 0.68.1. No other versions were tried.
 - The deterministic cross-check demands agreement from iteration 1 to 1000 (the required checkpoints), and agrees to 4e-13.
   Beyond 1000 iterations agreement is reported but not required: still 8.6e-12 or better at 10,000 on Leduc and exactly 0 on Kuhn to 100,000.
 - Exploitability is that of the average strategy only, not of the last iterate.
 - Monte Carlo results use 5 seeds per setting; medians are shown, not confidence intervals.
 - Leduc uses 936 information sets (suited) by default so that the numbers equal OpenSpiel's. `Leduc(merge_suits=True)`
-  gives the 288-set version: same algorithm, different floating-point sums (item 1 above). Its exploitability of our policies is
+  gives the 288-set version: same algorithm, different floating-point sums (item 1 of "What didn't work"). Its exploitability of our policies is
   checked against OpenSpiel's evaluator too (`results/crosscheck_br.csv`).
 - Wall-clock numbers were measured on a shared 24-core host (load average 11-56 during the runs), pinned to one core.
   The CPU is an Intel Core Ultra 9 285K (no AVX-512; the numba code is plain loops, no hand-written SIMD).
@@ -382,17 +465,4 @@ and `--game kuhn --engine reference --iters 100000 --variants es_mccfr --seeds 0
 - Not done: outcome-sampling or public-chance-sampling MCCFR, CFR+ with t^2 averaging, Texas hold'em or any abstraction,
   neural methods, a C++ port, multithreading. The numba engine was enough for the speed-up asked for.
 
-## References
-
-- H. W. Kuhn (1950). A simplified two-person poker. Contributions to the Theory of Games 1.
-- M. Zinkevich, M. Johanson, M. Bowling, C. Piccione (2007). Regret Minimization in Games with Incomplete Information. NeurIPS.
-- T. W. Neller, M. Lanctot (2013). An Introduction to Counterfactual Regret Minimization. http://modelai.gettysburg.edu/2013/cfr/cfr.pdf
-- M. Lanctot, K. Waugh, M. Zinkevich, M. Bowling (2009). Monte Carlo Sampling for Regret Minimization in Extensive Games. NeurIPS.
-- O. Tammelin (2014). Solving Large Imperfect Information Games Using CFR+. arXiv:1407.5042.
-- N. Brown, T. Sandholm (2019). Solving Imperfect-Information Games via Discounted Regret Minimization. AAAI. arXiv:1809.04040.
-- F. Southey et al. (2005). Bayes' Bluff: Opponent Modelling in Poker. UAI. arXiv:1207.1411.
-- M. Johanson, K. Waugh, M. Bowling, M. Zinkevich (2011). Accelerating Best Response Calculation in Large Extensive Games. IJCAI.
-- M. Lanctot et al. (2017). A Unified Game-Theoretic Approach to Multiagent Reinforcement Learning. NeurIPS. arXiv:1711.00832. (Leduc value -0.085606424078)
-- M. Lanctot et al. (2019). OpenSpiel: A Framework for Reinforcement Learning in Games. arXiv:1908.09453.
-- N. Burch (2017). Time and Space: Why Imperfect Information Games are Hard. PhD thesis, University of Alberta.
-- Code read for reference: google-deepmind/open_spiel, int8/counterfactual-regret-minimization, lifrordi/DeepStack-Leduc.
+Licence: MIT, see `LICENSE`. OpenSpiel and the other libraries and papers listed in section 3 keep their own licences and copyrights.

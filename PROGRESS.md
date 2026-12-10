@@ -14,7 +14,7 @@ Made while writing SPEC.md (2026-12-09). The owner reviews these at the end.
 6. **Two engines.** `reference.py`/`mccfr.py`: readable recursion over game states with dict-of-numpy-array tables (the interview code and the "before"). `fast.py`: numba on a flat breadth-first tree (the "after"). Written independently; must agree to 1e-10.
 7. **No C++ port.** The owner's prompt marks it optional; numba on flat arrays is the speed-up. Revisit only if the fast engine misses 20× over the reference.
 8. **ES-MCCFR follows OpenSpiel:** one traversal per player per iteration, plain regret matching, "simple" averaging at opponent nodes, independent sampling at each chance node.
-9. **Headline bullet numbers on Leduc with CFR+:** X fixed at 1 mbb/hand ("essentially solved", Bowling et al. 2015 via Brown & Sandholm 2019), N = first iteration after which exploitability stays below X up to 10,000, evaluated at every iteration. X = 0.1 also reported.
+9. **Headline numbers on Leduc with CFR+:** X fixed at 1 mbb/hand ("essentially solved", Bowling et al. 2015 via Brown & Sandholm 2019), N = first iteration after which exploitability stays below X up to 10,000, evaluated at every iteration. X = 0.1 also reported.
 10. **Published PSRO vanilla-CFR NashConv (0.063591 at 500 iterations, Leduc) is not an acceptance check:** OpenSpiel gives 0.0430 (alternating) and 0.1117 (simultaneous), so its implementation differs from both. The published Leduc game value (−0.085606424078) is used instead.
 11. **Market-making game (M6) defined with an elastic noise trader** (trades only within a reservation distance of the prior mean) so the maker cannot win by quoting infinitely wide. Built only after M1-M5 and the README are done.
 12. **MIT LICENSE** added in the last step (public portfolio repo).
@@ -232,7 +232,7 @@ Commands: `taskset -c 20 python scripts/table.py --time` (5 interleaved reps of 
 - `LICENSE` (MIT) added.
 
 ### Decisions (step 4, continued)
-37. **README resume line uses X = 1 mbb/hand and N = 494** (Leduc CFR+, exact), plus the Kuhn -1/18 error and the OpenSpiel agreement to 4e-13 up to 1000 iterations.
+37. **README headline numbers use X = 1 mbb/hand and N = 494** (Leduc CFR+, exact), plus the Kuhn -1/18 error and the OpenSpiel agreement to 4e-13 up to 1000 iterations.
 38. **Table timings use the quiet-host rerun**, first run kept as evidence (see above).
 39. **PSRO's published Leduc NashConv for vanilla CFR is mentioned in the README without numbers**, because the numbers that showed the mismatch are not saved under `results/`.
 
